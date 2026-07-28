@@ -1,0 +1,201 @@
+import asyncio
+import logging
+from aiogram import Bot, Dispatcher, types, F
+from aiogram.filters import Command
+from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton, FSInputFile
+from aiogram.fsm.context import FSMContext
+from aiogram.fsm.state import State, StatesGroup
+from aiogram.fsm.storage.memory import MemoryStorage
+
+# ===== НАСТРОЙКИ =====
+API_TOKEN = 'ТВОЙ_ТОКЕН_БОТА'
+MASTER_ID = 123456789  # СЮДА ВСТАВЬ СВОЙ ID (узнай у @userinfobot)
+
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
+
+# ===== СОСТОЯНИЯ ДЛЯ ЗАПИСИ =====
+class BookingStates(StatesGroup):
+    choosing_service = State()
+    entering_name = State()
+    entering_date = State()
+    confirming = State()
+
+# ===== ИНИЦИАЛИЗАЦИЯ =====
+storage = MemoryStorage()
+bot = Bot(token=API_TOKEN)
+dp = Dispatcher(storage=storage)
+
+# ===== КЛАВИАТУРЫ =====
+# Главное меню
+def main_menu():
+    kb = [
+        [InlineKeyboardButton(text="📸 Портфолио", callback_data="portfolio")],
+        [InlineKeyboardButton(text="💰 Прайс-лист", callback_data="prices")],
+        [InlineKeyboardButton(text="✍️ Записаться", callback_data="book")],
+        [InlineKeyboardButton(text="📢 Наш канал", url="https://t.me/your_channel")],
+        [InlineKeyboardButton(text="📱 Instagram", url="https://www.instagram.com/your_profile/")]
+    ]
+    return InlineKeyboardMarkup(inline_keyboard=kb)
+
+# Кнопка "Назад" для отмены записи
+def back_button():
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="⬅️ Отменить запись", callback_data="cancel_booking")]
+    ])
+
+# ===== ОБРАБОТЧИКИ КОМАНД =====
+
+# Старт и приветствие
+@dp.message(Command("start"))
+async def start_command(message: Message, state: FSMContext):
+    await state.clear()
+    await message.answer(
+        "🌸 Привет! Я бот-помощник мастера.\n\n"
+        "Я помогу тебе:\n"
+        "• Посмотреть портфолио\n"
+        "• Узнать цены\n"
+        "• Записаться на удобное время\n\n"
+        "Выбери действие 👇",
+        reply_markup=main_menu()
+    )
+
+# ===== ОБРАБОТЧИКИ КНОПОК (Callback) =====
+
+# Портфолио
+@dp.callback_query(F.data == "portfolio")
+async def show_portfolio(call: CallbackQuery):
+    await call.answer()
+    # Отправляем фото из папки проекта или просто с диска
+    photo = FSInputFile("images/portfolio.jpg")  # Замени на путь к своему фото
+    await call.message.answer_photo(
+        photo=photo,
+        caption="🔥 Мои последние работы. Больше в канале 👆",
+        reply_markup=main_menu()
+    )
+
+# Прайс-лист
+@dp.callback_query(F.data == "prices")
+async def show_prices(call: CallbackQuery):
+    await call.answer()
+    text = (
+        "💰 *Прайс-лист:*\n\n"
+        "💅 *Маникюр:*\n"
+        "• Классический — 1500 ₽\n"
+        "• Комбинированный — 1800 ₽\n"
+        "• С покрытием — 2500 ₽\n\n"
+        "👁 *Брови:*\n"
+        "• Коррекция — 800 ₽\n"
+        "• Окрашивание — 1000 ₽\n\n"
+        "📩 Записаться можно по кнопке ниже."
+    )
+    await call.message.edit_text(text, parse_mode="Markdown", reply_markup=main_menu())
+
+# ===== ЗАПИСЬ (КВЕСТ) =====
+
+@dp.callback_query(F.data == "book")
+async def start_booking(call: CallbackQuery, state: FSMContext):
+    await call.answer()
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="💅 Маникюр", callback_data="service_manicure")],
+        [InlineKeyboardButton(text="👁 Брови", callback_data="service_brows")],
+        [InlineKeyboardButton(text="⬅️ Отменить", callback_data="cancel_booking")]
+    ])
+    await call.message.edit_text(
+        "✍️ Выберите услугу, на которую хотите записаться:",
+        reply_markup=kb
+    )
+    await state.set_state(BookingStates.choosing_service)
+
+@dp.callback_query(F.data.startswith("service_"))
+async def choose_service(call: CallbackQuery, state: FSMContext):
+    service_map = {
+        "service_manicure": "💅 Маникюр",
+        "service_brows": "👁 Брови"
+    }
+    service_name = service_map.get(call.data, "Услуга")
+    await state.update_data(service=service_name)
+    await call.answer()
+    
+    await call.message.edit_text(
+        f"Вы выбрали: {service_name}\n\n"
+        "Введите ваше имя:",
+        reply_markup=back_button()
+    )
+    await state.set_state(BookingStates.entering_name)
+
+@dp.message(BookingStates.entering_name)
+async def get_name(message: Message, state: FSMContext):
+    if len(message.text) < 2:
+        await message.answer("Введите имя корректно (минимум 2 буквы):")
+        return
+    await state.update_data(name=message.text)
+    await message.answer(
+        "📅 Введите желаемую дату и время (например: 25.10 в 14:00):",
+        reply_markup=back_button()
+    )
+    await state.set_state(BookingStates.entering_date)
+
+@dp.message(BookingStates.entering_date)
+async def get_date(message: Message, state: FSMContext):
+    data = await state.get_data()
+    confirm_kb = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="✅ Да, всё верно", callback_data="confirm_yes")],
+        [InlineKeyboardButton(text="❌ Нет, начать заново", callback_data="cancel_booking")]
+    ])
+    await state.update_data(date=message.text)
+    
+    text = (
+        "📝 *Проверьте данные:*\n\n"
+        f"👤 Имя: {data.get('name')}\n"
+        f"💅 Услуга: {data.get('service')}\n"
+        f"📅 Дата: {message.text}\n\n"
+        "Всё верно?"
+    )
+    await message.answer(text, parse_mode="Markdown", reply_markup=confirm_kb)
+    await state.set_state(BookingStates.confirming)
+
+@dp.callback_query(F.data == "confirm_yes")
+async def confirm_booking(call: CallbackQuery, state: FSMContext):
+    data = await state.get_data()
+    # Отправляем заявку мастеру
+    text = (
+        "🆕 *НОВАЯ ЗАЯВКА!*\n\n"
+        f"👤 Имя: {data.get('name')}\n"
+        f"💅 Услуга: {data.get('service')}\n"
+        f"📅 Дата: {data.get('date')}"
+    )
+    await bot.send_message(MASTER_ID, text, parse_mode="Markdown")
+    
+    # Отправляем подтверждение клиентке
+    await call.message.edit_text(
+        "✅ Вы записаны! В ближайшее время с вами свяжется мастер.\n"
+        "Будем ждать вас 💖",
+        reply_markup=main_menu()
+    )
+    await state.clear()
+
+# Отмена записи
+@dp.callback_query(F.data == "cancel_booking")
+async def cancel_booking(call: CallbackQuery, state: FSMContext):
+    await state.clear()
+    await call.answer("Запись отменена.")
+    await call.message.edit_text(
+        "Хорошо, возвращаемся в главное меню 👇",
+        reply_markup=main_menu()
+    )
+
+# Заглушка для всего остального
+@dp.message()
+async def unknown_message(message: Message):
+    await message.answer(
+        "Пожалуйста, пользуйтесь кнопками в меню 👇",
+        reply_markup=main_menu()
+    )
+
+async def main():
+    logger.info("🚀 Бот для бьюти-мастера запущен!")
+    await dp.start_polling(bot)
+
+if __name__ == "__main__":
+    asyncio.run(main())
