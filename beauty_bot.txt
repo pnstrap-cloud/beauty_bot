@@ -8,8 +8,8 @@ from aiogram.fsm.state import State, StatesGroup
 from aiogram.fsm.storage.memory import MemoryStorage
 
 # ===== НАСТРОЙКИ =====
-API_TOKEN = 'ТВОЙ_ТОКЕН_БОТА'
-MASTER_ID = 123456789  # СЮДА ВСТАВЬ СВОЙ ID (узнай у @userinfobot)
+API_TOKEN = '8802642629:AAEaqT-mU18jpAkPgrjkOImFX0X5Sl8MFEw'
+MASTER_ID = 1298034509  # СЮДА ВСТАВЬ СВОЙ ID (узнай у @userinfobot)
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
